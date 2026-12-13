@@ -17,7 +17,7 @@
 	import { updateEpisode, updateBingeMode, updateAutoplay } from '$lib/features/rooms/api';
 	import { addFavorite, removeFavorite } from '$lib/features/favorites/api';
 	import type { Favorite } from '$lib/features/favorites/types';
-	import { fetchVideoUrl } from '$lib/features/video/api';
+	import { fetchVideoSource } from '$lib/features/video/api';
 	import { findNextEpisode } from '$lib/features/episodes/next-episode';
 	import { formatEpisodeCode } from '$lib/shared/format';
 	import { createDonationPromptController } from '$lib/features/donations';
@@ -29,6 +29,7 @@
 
 	let episode: Episode | null = $state(data.episode);
 	let videoUrl = $state(data.videoUrl);
+	let subtitlesUrl: string | null = $state(data.subtitlesUrl);
 	let bingeMode = $state(data.room.binge_mode);
 	let autoplay = $state(data.room.autoplay);
 	let favorites: Array<Favorite> = $state(data.favorites);
@@ -76,7 +77,9 @@
 		}
 
 		updateEpisode(data.room.alias, selected.season, selected.episode);
-		videoUrl = await fetchVideoUrl(selected.season, selected.episode);
+		const videoSource = await fetchVideoSource(selected.season, selected.episode);
+		videoUrl = videoSource.videoUrl;
+		subtitlesUrl = videoSource.subtitlesUrl;
 
 		episodeChannel?.send({
 			type: 'broadcast',
@@ -147,7 +150,9 @@
 					if (!found) return;
 					episode = found;
 					autoplay = payload.autoplay;
-					videoUrl = await fetchVideoUrl(payload.season, payload.episode);
+					const videoSource = await fetchVideoSource(payload.season, payload.episode);
+					videoUrl = videoSource.videoUrl;
+					subtitlesUrl = videoSource.subtitlesUrl;
 				}
 			);
 		}
@@ -194,6 +199,7 @@
 				room={data.room}
 				isOwner={data.isOwner}
 				{videoUrl}
+				{subtitlesUrl}
 				{autoplay}
 				{episode}
 				onended={data.isOwner ? handleEpisodeEnded : undefined}

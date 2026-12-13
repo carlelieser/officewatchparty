@@ -10,6 +10,7 @@
 		room: Room;
 		isOwner: boolean;
 		videoUrl: string;
+		subtitlesUrl: string | null;
 		autoplay: boolean;
 		episode: Episode | null;
 		onended?: () => void;
@@ -22,6 +23,7 @@
 		room,
 		isOwner,
 		videoUrl,
+		subtitlesUrl,
 		autoplay,
 		episode,
 		onended,
@@ -157,6 +159,7 @@
 
 <Player
 	{videoUrl}
+	{subtitlesUrl}
 	{autoplay}
 	{episode}
 	controls={isOwner}

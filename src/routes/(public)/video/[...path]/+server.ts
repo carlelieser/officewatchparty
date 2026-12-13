@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { verify } from '$lib/server/signed-url';
+import { isSubtitlesKey } from '$lib/server/video-source';
 import type { RequestHandler } from './$types';
 import type {
 	Cache as WorkersCache,
@@ -14,6 +15,20 @@ type ParsedRange = {
 };
 
 const CACHE_CONTROL_IMMUTABLE: string = 'public, max-age=31536000, immutable';
+// Subtitle files get corrected after upload, so they must not be cached forever.
+const CACHE_CONTROL_SUBTITLES: string = 'public, max-age=3600';
+const SUBTITLES_CONTENT_TYPE: string = 'text/vtt; charset=utf-8';
+
+function resolveCacheControl(objectKey: string): string {
+	return isSubtitlesKey(objectKey) ? CACHE_CONTROL_SUBTITLES : CACHE_CONTROL_IMMUTABLE;
+}
+
+// Browsers refuse subtitle tracks that are not served as text/vtt, whatever
+// content type the file was uploaded with.
+function resolveContentType(objectKey: string, storedContentType: string | undefined): string {
+	if (isSubtitlesKey(objectKey)) return SUBTITLES_CONTENT_TYPE;
+	return storedContentType ?? 'video/mp4';
+}
 
 /**
  * Parse a single-range HTTP `Range` header against a known object size.
@@ -61,12 +76,12 @@ function buildCacheKeyUrl(requestUrl: string): string {
 	return cacheUrl.toString();
 }
 
-function buildBaseHeaders(contentType: string, objectEtag: string): Headers {
+function buildBaseHeaders(contentType: string, objectEtag: string, cacheControl: string): Headers {
 	const headers = new Headers();
 	headers.set('etag', objectEtag);
 	headers.set('accept-ranges', 'bytes');
 	headers.set('content-type', contentType);
-	headers.set('cache-control', CACHE_CONTROL_IMMUTABLE);
+	headers.set('cache-control', cacheControl);
 	return headers;
 }
 
@@ -86,7 +101,8 @@ async function populateCache(
 	const fullObject = await videos.get(objectKey);
 	if (!fullObject) return;
 
-	const headers = buildBaseHeaders(contentType, fullObject.httpEtag);
+	const cacheControl = resolveCacheControl(objectKey);
+	const headers = buildBaseHeaders(contentType, fullObject.httpEtag, cacheControl);
 	headers.set('content-length', String(fullObject.size));
 
 	const body = fullObject.body as unknown as ReadableStream;
@@ -127,7 +143,8 @@ export const GET: RequestHandler = async ({ params, url, request, platform }) =>
 	if (!head) error(404, 'Not found');
 
 	const objectSize = head.size;
-	const contentType = head.httpMetadata?.contentType ?? 'video/mp4';
+	const contentType = resolveContentType(objectKey, head.httpMetadata?.contentType);
+	const cacheControl = resolveCacheControl(objectKey);
 	const requestedRange = parseRange(rangeHeader, objectSize);
 
 	const cacheKeyUrl = buildCacheKeyUrl(request.url);
@@ -140,7 +157,7 @@ export const GET: RequestHandler = async ({ params, url, request, platform }) =>
 		const fullObject = await platform.env.VIDEOS.get(objectKey);
 		if (!fullObject) error(404, 'Not found');
 
-		const headers = buildBaseHeaders(contentType, fullObject.httpEtag);
+		const headers = buildBaseHeaders(contentType, fullObject.httpEtag, cacheControl);
 		headers.set('content-length', String(objectSize));
 		const body = fullObject.body as unknown as ReadableStream;
 		return new Response(body, { status: 200, headers });
@@ -151,7 +168,7 @@ export const GET: RequestHandler = async ({ params, url, request, platform }) =>
 	if (!rangedObject) error(404, 'Not found');
 
 	const end = requestedRange.offset + requestedRange.length - 1;
-	const headers = buildBaseHeaders(contentType, rangedObject.httpEtag);
+	const headers = buildBaseHeaders(contentType, rangedObject.httpEtag, cacheControl);
 	headers.set('content-range', `bytes ${requestedRange.offset}-${end}/${objectSize}`);
 	headers.set('content-length', String(requestedRange.length));
 

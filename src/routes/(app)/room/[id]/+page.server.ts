@@ -1,15 +1,9 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { Episodes } from '$lib/server/episodes';
-import { sign } from '$lib/server/signed-url';
-import { padNumber } from '$lib/shared/format';
+import { buildVideoSource } from '$lib/server/video-source';
 
-function buildVideoPath(season: number, episode: number): string {
-	const seasonCode = `S${padNumber(season)}`;
-	return `/video/${seasonCode}/${seasonCode}E${padNumber(episode)}.mp4`;
-}
-
-export const load: PageServerLoad = async ({ params, locals }) => {
+export const load: PageServerLoad = async ({ params, locals, platform }) => {
 	const room = await locals.repos.rooms.findByAlias(params.id);
 
 	if (!room) error(404, 'Room not found');
@@ -25,10 +19,22 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	]);
 
 	let videoUrl = '';
+	let subtitlesUrl: string | null = null;
 	if (room.season !== null && room.episode !== null) {
-		const path = buildVideoPath(room.season, room.episode);
-		videoUrl = await sign(path);
+		const videoSource = await buildVideoSource(room.season, room.episode, platform?.env?.VIDEOS);
+		videoUrl = videoSource.videoUrl;
+		subtitlesUrl = videoSource.subtitlesUrl;
 	}
 
-	return { room, members, isOwner, episode, comments, videoUrl, favorites, donationPrompt };
+	return {
+		room,
+		members,
+		isOwner,
+		episode,
+		comments,
+		videoUrl,
+		subtitlesUrl,
+		favorites,
+		donationPrompt
+	};
 };

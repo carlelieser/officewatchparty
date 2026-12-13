@@ -10,6 +10,7 @@
 
 <script lang="ts">
 	import type { Episode } from '$lib/features/episodes/types';
+	import { readSubtitlesEnabled, saveSubtitlesEnabled } from '../subtitle-preference';
 	import { formatEpisodeCode } from '$lib/shared/format';
 	import videojs from 'video.js';
 	import type VideoJsPlayer from 'video.js/dist/types/player';
@@ -36,6 +37,8 @@
 
 	interface PlayerProps {
 		videoUrl: string;
+		// Signed URL of the episode's WebVTT subtitles, or null when it has none.
+		subtitlesUrl?: string | null;
 		autoplay: boolean;
 		episode: Episode | null;
 		controls?: boolean;
@@ -54,6 +57,7 @@
 
 	let {
 		videoUrl,
+		subtitlesUrl = null,
 		autoplay,
 		episode,
 		controls = true,
@@ -66,6 +70,29 @@
 		onloadedmetadata,
 		handle = $bindable()
 	}: PlayerProps = $props();
+
+	type RemoteTrackElement = {
+		track: TextTrack;
+	};
+
+	type ReadOnlyPlayerOptions = {
+		controls: boolean;
+		bigPlayButton: boolean;
+		userActions: { click: boolean; doubleClick: boolean };
+	};
+
+	const SUBTITLES_LANGUAGE: string = 'en';
+	const SUBTITLES_LABEL: string = 'English';
+
+	// Room guests do not control playback, so they only get the subtitles menu:
+	// no big play button, clicking the video does nothing, and the CSS below
+	// hides every other control.
+	const READ_ONLY_OPTIONS: ReadOnlyPlayerOptions = {
+		controls: true,
+		bigPlayButton: false,
+		userActions: { click: false, doubleClick: false }
+	};
+	const SUBTITLES_ONLY_CLASS: string = 'owp-subtitles-only';
 
 	let videoElement: HTMLVideoElement;
 	let player: ThemedPlayer;
@@ -111,6 +138,8 @@
 		player = videojs(videoElement, {
 			controls,
 			fill: true,
+			persistTextTrackSettings: true,
+			...(controls ? {} : READ_ONLY_OPTIONS),
 			preload: 'auto',
 			techOrder: ['chromecast', 'html5'],
 			chromecast: {
@@ -122,6 +151,8 @@
 				airPlay: {}
 			}
 		});
+
+		if (!controls) player.addClass(SUBTITLES_ONLY_CLASS);
 
 		player.on('ready', () => {
 			player.theme?.({ skin: 'spaced' });
@@ -169,6 +200,39 @@
 		}
 	});
 
+	function addSubtitlesTrack(url: string): () => void {
+		// Video.js types the returned element without the standard `track` property.
+		const remoteTrack = player.addRemoteTextTrack(
+			{ kind: 'subtitles', src: url, srclang: SUBTITLES_LANGUAGE, label: SUBTITLES_LABEL },
+			true
+		) as unknown as RemoteTrackElement;
+		const textTrack: TextTrack = remoteTrack.track;
+		const textTracks = player.textTracks();
+
+		function applySavedChoice(): void {
+			const enabled = readSubtitlesEnabled(localStorage);
+			textTrack.mode = enabled ? 'showing' : 'disabled';
+		}
+
+		function saveChoice(): void {
+			saveSubtitlesEnabled(localStorage, textTrack.mode === 'showing');
+		}
+
+		applySavedChoice();
+		textTracks.addEventListener('change', saveChoice);
+
+		return function removeSubtitlesTrack(): void {
+			textTracks.removeEventListener('change', saveChoice);
+			if (!player.isDisposed()) player.removeRemoteTextTrack(remoteTrack);
+		};
+	}
+
+	// Add the episode's subtitles, if it has any, and remember the viewer's on/off choice
+	$effect(() => {
+		if (!player || !subtitlesUrl) return;
+		return addSubtitlesTrack(subtitlesUrl);
+	});
+
 	// Update device now-playing metadata
 	$effect(() => {
 		if (!episode) return;
@@ -177,6 +241,28 @@
 	});
 </script>
 
-<video bind:this={videoElement} class="video-js vjs-big-play-centered m-auto">
-	<track kind="captions" />
-</video>
+<video bind:this={videoElement} class="video-js vjs-big-play-centered m-auto"></video>
+
+<style>
+	/* The "spaced" skin hides the captions button and its icon; show them again.
+	   Video.js still hides the button itself when an episode has no subtitles. */
+	:global(
+		.video-js.video-js.skin_spaced
+			.vjs-subs-caps-button.vjs-menu-button.vjs-menu-button-popup.vjs-control.vjs-button
+	) {
+		display: block;
+	}
+
+	:global(.video-js.video-js.skin_spaced .vjs-subs-caps-button .vjs-icon-placeholder:before) {
+		display: inline-block;
+	}
+
+	/* Room guests only get the subtitles button. */
+	:global(.video-js.owp-subtitles-only .vjs-control-bar > :not(.vjs-subs-caps-button)) {
+		display: none !important;
+	}
+
+	:global(.video-js.owp-subtitles-only .vjs-control-bar .vjs-subs-caps-button) {
+		margin-left: auto;
+	}
+</style>

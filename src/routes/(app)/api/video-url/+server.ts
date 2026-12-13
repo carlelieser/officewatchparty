@@ -1,17 +1,14 @@
 import { error, json } from '@sveltejs/kit';
-import { sign } from '$lib/server/signed-url';
-import { padNumber } from '$lib/shared/format';
+import { buildVideoSource } from '$lib/server/video-source';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ url, platform }) => {
 	const season = Number(url.searchParams.get('season'));
 	const episode = Number(url.searchParams.get('episode'));
 
 	if (!season || !episode) error(400, 'season and episode are required');
 
-	const seasonCode = `S${padNumber(season)}`;
-	const path = `/video/${seasonCode}/${seasonCode}E${padNumber(episode)}.mp4`;
-	const signedUrl = await sign(path);
+	const { videoUrl, subtitlesUrl } = await buildVideoSource(season, episode, platform?.env?.VIDEOS);
 
-	return json({ url: signedUrl });
+	return json({ url: videoUrl, subtitlesUrl });
 };

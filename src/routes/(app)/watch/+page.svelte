@@ -117,6 +117,7 @@
 		{#snippet player()}
 			<Player
 				videoUrl={data.videoUrl}
+				subtitlesUrl={data.subtitlesUrl}
 				autoplay={false}
 				episode={data.episode}
 				startTime={data.startTime}
